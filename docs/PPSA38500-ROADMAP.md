@@ -341,6 +341,39 @@ gider.
 
 ## Değişiklik ve test günlüğü
 
+**En son test (`6d4f68b`, 2026-12-03):** Unmapped-read fallback kaldırıldıktan sonra aynı
+`eboot.bin+0x2c05eb4` / `0xffffffffffffffff` AV geri döndü; fault context'te
+`R14=0xf0000398a0`, `[R14]=0x2121212121212121` ve guest range/backing/queued AMM map yok.
+`loading-start` frame 1028'de, t=37.376s ve 56.0 MiB/s okuma hızında kaydedildi. Son
+diagnostics: 836 flip, 35.71 ms ortalama, 2 hitch, 1883.15 ms en kötü; page-table CPU
+3131/2048, GPU 4655/2048. Ayrıntılı `_kyty.txt`: 596,522 satır / 20,061,429 byte,
+2490 APR missing-path, 36 GPU Flip timeout, 377 cached-memory erişim uyarısı ve 97
+decode-split. `Guest unmapped load at` ve `AMM trace:` kayıtları yok. Bu run, sıfır
+fallback'in güvenli olmadığını teyit eder; APR eksik-yol kayıtları tek başına crash
+nedeni değildir. Sonraki araştırma crash PC'sinin ELF disassembly/symbol eşlemesi ve
+APR/AMM map-unmap zincirini aynı oturumda izlemek olmalı.
+
+Çöküşte `R14=0xf0000398a0` olduğundan AMM tanısı artık
+`KYTY_AMM_TRACE=1 KYTY_AMM_TRACE_ADDRESS=0xf0000398a0` ile yalnızca bu VA'yı kapsayan
+APR read ve AMM map/unmap aralıklarını yazabilir. Bu adres filtresi açıkken log
+compactor her trace kaydının VA, boyut ve sıra bilgisini korur; filtresiz trace
+önceki gibi özetlenir. Değişkenleri launcher'ın emulator sürecine aktarmalı; başlangıç
+logundaki `AMM trace config:` satırıyla ayarın geçtiğini doğrula. Bu tanı crash
+sebebini tek başına düzeltmez: çıkan olay sırası APR dosya okuması ile AMM eşlemesini
+ilişkilendirmek için kullanılmalı.
+
+Windows'ta aynı 8 baytlık guest adresin gerçek okuyucu/yazıcı PC'sini bulmak için
+mevcut `KYTY_LABEL_READ_WATCH=0xf0000398a0` tanısı da kullanılabilir;
+`KYTY_LABEL_READ_WATCH_DELAY_S=0` ile guest program başında arm edilir ve her 10 saniyede
+PC başına erişim sayılarını raporlar. Bu tanı hardware debug register'larını kullandığı
+için başka GuestProbe/watch ayarlarıyla aynı koşuda birleştirilmemeli. Logda
+`LabelWatch: armed` görünmeli; `LabelWatch:` satırındaki PC, erişimi yapan komuttan
+sonraki RIP olduğundan ilgili store/load talimatı executable disassembly'sinde önceki
+talimat olarak aranmalı. `LogCompactorTests` yeni koruma davranışıyla standalone geçti;
+tam CMake yapılandırması bu çalışma alanında SDL3, SPIRV-Tools, fmt, spdlog, diğer
+submodule'lar ve `glslangValidator` eksik olduğundan tamamlanamadı. Windows build/run
+henüz yapılmadı.
+
 | Tarih | Kaynak / commit | Değişiklik | Build sonucu | Tester sonucu | Karar |
 |---|---|---|---|---|---|
 | 2026-12-02 | Senaxx `ec6c3f1846` | VMA large-heap block default 64 MiB; `KYTY_VMA_BLOCK_MB` override korundu | `vma.cpp` derlendi; tam build `compileWatch.cpp` exceptions ayarında durdu | RX 6700 XT testi bekleniyor | Windows build + 64/256 MiB A/B |

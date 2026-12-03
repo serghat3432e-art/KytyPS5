@@ -14,6 +14,7 @@ namespace Log::Compactor {
 inline constexpr size_t MaxKeys = 4096;
 
 std::string NormalizeKey(std::string_view line);
+bool ShouldPreserve(std::string_view line);
 
 class LineCompactor {
 public:

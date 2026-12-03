@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 
 namespace Log::Compactor {
 
@@ -26,11 +27,21 @@ std::string_view Trim(std::string_view text) {
 	return text;
 }
 
+bool HasAmmTraceAddressFilter() {
+	const char* address = std::getenv("KYTY_AMM_TRACE_ADDRESS");
+	return address != nullptr && address[0] != '\0';
+}
+
 bool StartsWith(std::string_view text, std::string_view prefix) {
 	return text.size() >= prefix.size() && text.substr(0, prefix.size()) == prefix;
 }
 
 } // namespace
+
+bool ShouldPreserve(std::string_view line) {
+	line = Trim(line);
+	return StartsWith(line, "AMM trace:") && HasAmmTraceAddressFilter();
+}
 
 std::string NormalizeKey(std::string_view line) {
 	line = Trim(line);
@@ -49,8 +60,13 @@ std::string NormalizeKey(std::string_view line) {
 	if (StartsWith(line, "decode-split instance")) {
 		return "decode-split instance";
 	}
-	if (StartsWith(line, "AMM map") || StartsWith(line, "AMM read") ||
-	    StartsWith(line, "AMM trace:")) {
+	if (StartsWith(line, "AMM trace:")) {
+		if (ShouldPreserve(line)) {
+			return std::string(line);
+		}
+		return "AMM map/read trace";
+	}
+	if (StartsWith(line, "AMM map") || StartsWith(line, "AMM read")) {
 		return "AMM map/read trace";
 	}
 	if (StartsWith(line, "in_addr=") || StartsWith(line, "out_addr=") ||
@@ -70,6 +86,10 @@ void LineCompactor::Reset() {
 }
 
 std::optional<std::string> LineCompactor::Accept(std::string_view line) {
+	if (ShouldPreserve(line)) {
+		return std::string(line);
+	}
+
 	const std::string key = NormalizeKey(line);
 	std::scoped_lock lock(m_mutex);
 	auto entry = m_states.find(key);

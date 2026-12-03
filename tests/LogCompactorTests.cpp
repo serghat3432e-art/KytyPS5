@@ -13,6 +13,21 @@ void Check(bool value, const char* message) {
 	}
 }
 
+void SetAmmTraceAddress(const char* value) {
+#if defined(_WIN32)
+	Check(_putenv_s("KYTY_AMM_TRACE_ADDRESS", value == nullptr ? "" : value) == 0,
+	      "AMM trace filter environment can be set");
+#else
+	if (value != nullptr) {
+		Check(setenv("KYTY_AMM_TRACE_ADDRESS", value, 1) == 0,
+		      "AMM trace filter environment can be set");
+	} else {
+		Check(unsetenv("KYTY_AMM_TRACE_ADDRESS") == 0,
+		      "AMM trace filter environment can be cleared");
+	}
+#endif
+}
+
 } // namespace
 
 int main() {
@@ -29,6 +44,25 @@ int main() {
 	Check(Log::Compactor::NormalizeKey("Accessed non-GPU cached memory at 0x1234") ==
 	          "Accessed non-GPU cached memory",
 	      "cached-memory faults share a category");
+	const std::string ammTrace1 =
+	    "AMM trace: map thread='worker' cb=0x1 seq=1 va=0xf0000398a0 size=0x100 extra=0x0 result=0x00000000";
+	const std::string ammTrace2 =
+	    "AMM trace: unmap thread='worker' cb=0x1 seq=2 va=0xf0000398a0 size=0x100 extra=0x0 result=0x00000000";
+	SetAmmTraceAddress(nullptr);
+	Check(Log::Compactor::NormalizeKey(ammTrace1) == "AMM map/read trace",
+	      "unfiltered AMM traces remain compacted");
+	Check(!Log::Compactor::ShouldPreserve(ammTrace1),
+	      "unfiltered AMM traces pass through the compactor");
+	SetAmmTraceAddress("0xf0000398a0");
+	Check(Log::Compactor::NormalizeKey(ammTrace1) == ammTrace1,
+	      "address-filtered AMM trace details are retained");
+	Check(Log::Compactor::ShouldPreserve(ammTrace1),
+	      "address-filtered AMM traces bypass repeat suppression");
+	Log::Compactor::LineCompactor ammTraceCompactor;
+	Check(ammTraceCompactor.Accept(ammTrace1).value() == ammTrace1 &&
+	          ammTraceCompactor.Accept(ammTrace1).value() == ammTrace1,
+	      "repeated address-filtered AMM trace records are retained");
+	SetAmmTraceAddress(nullptr);
 
 	Log::Compactor::LineCompactor compactor;
 	Check(compactor.Accept("same diagnostic").value() == "same diagnostic",

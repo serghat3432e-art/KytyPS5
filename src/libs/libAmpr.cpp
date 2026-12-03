@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -1965,19 +1966,59 @@ static bool AmprAsyncEnabled() {
 // buffer produces is slow, not lost, when the engines are busy (Ratchet & Clank's streamer).
 static std::atomic<uint64_t> g_ampr_progress {0};
 
-// KYTY_AMM_TRACE=1: one log line per AMM map/unmap record and per APR file read as it executes
-// (thread, buffer, submission sequence, range, result), to order reads against the maps that back
-// their destinations.
-static bool AmmTraceEnabled() {
-	static const bool enabled = [] {
-		const char* value = std::getenv("KYTY_AMM_TRACE");
-		return value != nullptr && std::strcmp(value, "1") == 0;
+// KYTY_AMM_TRACE_ADDRESS optionally limits records to ranges containing one guest VA.
+struct AmmTraceOptions {
+	bool     enabled       = false;
+	bool     filterAddress = false;
+	uint64_t address       = 0;
+};
+
+static const AmmTraceOptions& GetAmmTraceOptions() {
+	static const AmmTraceOptions options = [] {
+		AmmTraceOptions result;
+		const char*     enabled = std::getenv("KYTY_AMM_TRACE");
+		result.enabled          = enabled != nullptr && std::strcmp(enabled, "1") == 0;
+		if (!result.enabled) {
+			return result;
+		}
+
+		const char* address = std::getenv("KYTY_AMM_TRACE_ADDRESS");
+		if (address == nullptr || address[0] == '\0') {
+			LOGF("AMM trace config: enabled address_filter=off\n");
+			return result;
+		}
+
+		char* end = nullptr;
+		errno     = 0;
+		const auto parsed = std::strtoull(address, &end, 0);
+		if (address[0] == '-' || end == address || *end != '\0' || errno == ERANGE) {
+			LOGF("Invalid KYTY_AMM_TRACE_ADDRESS='%s'; AMM trace disabled\n", address);
+			result.enabled = false;
+			return result;
+		}
+
+		result.filterAddress = true;
+		result.address       = static_cast<uint64_t>(parsed);
+		LOGF("AMM trace config: enabled address_filter=0x%016" PRIx64 "\n", result.address);
+		return result;
 	}();
-	return enabled;
+	return options;
+}
+
+// KYTY_AMM_TRACE=1 logs each AMM map/unmap and APR read; the optional address filter
+// keeps only operations whose range contains the requested guest VA.
+static bool AmmTraceEnabled() {
+	return GetAmmTraceOptions().enabled;
 }
 
 static void AmmTrace(const char* what, uint64_t command_buffer, uint64_t seq, uint64_t va, uint64_t size,
                      uint64_t extra, int result) {
+	const auto& options = GetAmmTraceOptions();
+	if (!options.enabled ||
+	    (options.filterAddress && (size == 0 || va > options.address || options.address - va >= size))) {
+		return;
+	}
+
 	char thread_name[64] = "(host)";
 	if (auto self = LibKernel::PthreadSelfOrNull(); self != nullptr) {
 		if (LibKernel::PthreadGetname(self, thread_name) != 0) {
