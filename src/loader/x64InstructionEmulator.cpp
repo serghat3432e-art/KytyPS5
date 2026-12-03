@@ -1000,8 +1000,14 @@ bool DecodeGuestLoad(void* native_context, uint64_t fault_vaddr, GuestLoad::Load
 	}
 	uint64_t address = 0;
 	if (!ZYAN_SUCCESS(ZydisCalcAbsoluteAddressEx(&instruction, &source, context.Rip(), &registers,
-	                                             &address)) ||
-	    fault_vaddr < address || fault_vaddr - address >= mem_bytes) {
+	                                             &address))) {
+		return false;
+	}
+	// A general-protection fault raised by a non-canonical pointer is reported by Windows as
+	// 0xffffffffffffffff instead of the source-address range. In that case decode the MOV at RIP
+	// without a fault-address containment check; callers only use this with an unmapped-load policy.
+	if (fault_vaddr != UINT64_MAX &&
+	    (fault_vaddr < address || fault_vaddr - address >= mem_bytes)) {
 		return false;
 	}
 	load.address    = address;

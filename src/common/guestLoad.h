@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 
 // The guest load instruction that faulted on this thread, for fault handlers that may complete it
 // themselves instead of letting it run again (KYTY_READ_FAULT_PUBLISHED, BufferCache::ReadMemory).
@@ -12,6 +13,10 @@
 // MOVSX, MOVSXD, MOVSS/MOVSD, 128-bit MOVUPS/MOVAPS/MOVDQU/MOVDQA/MOVUPD/MOVAPD/LDDQU, MOVD/MOVQ,
 // and their VEX.128 forms); anything else is left to run again.
 namespace GuestLoad {
+
+inline bool UnmappedReadZeroEnabled(const char* value) noexcept {
+	return value != nullptr && std::strcmp(value, "1") == 0;
+}
 
 struct Load {
 	uint64_t address = 0; // the bytes the instruction reads: [address, address + size)
