@@ -1197,11 +1197,6 @@ add_executable(log_compactor_tests EXCLUDE_FROM_ALL
 target_include_directories(log_compactor_tests PRIVATE ${inc_headers})
 target_link_libraries(log_compactor_tests fmt::fmt)
 
-add_executable(guest_load_policy_tests EXCLUDE_FROM_ALL
-	"${KYTY_TESTS_DIR}/GuestLoadPolicyTests.cpp"
-)
-target_include_directories(guest_load_policy_tests PRIVATE ${inc_headers})
-
 add_executable(ajm_resample_tests EXCLUDE_FROM_ALL
 	"${KYTY_TESTS_DIR}/AjmResampleTests.cpp"
 	"${KYTY_SOURCE_DIR}/loader/timer.cpp"
@@ -1845,7 +1840,6 @@ if(BUILD_TESTING)
 	add_test(NAME audio_propagation COMMAND $<TARGET_FILE:audio_propagation_tests>)
 	add_test(NAME unresolved_import_log COMMAND $<TARGET_FILE:unresolved_import_log_tests>)
 	add_test(NAME log_compactor COMMAND $<TARGET_FILE:log_compactor_tests>)
-	add_test(NAME guest_load_policy COMMAND $<TARGET_FILE:guest_load_policy_tests>)
 	add_test(NAME ajm_resample COMMAND $<TARGET_FILE:ajm_resample_tests>)
 	add_test(NAME pad_haptics COMMAND $<TARGET_FILE:pad_haptics_tests>)
 	add_test(NAME controller_settings COMMAND $<TARGET_FILE:controller_settings_tests>)
@@ -3064,7 +3058,6 @@ if(BUILD_TESTING)
 		audio_propagation_tests
 		unresolved_import_log_tests
 		log_compactor_tests
-		guest_load_policy_tests
 		ajm_resample_tests
 		pad_haptics_tests
 		controller_settings_tests

@@ -873,33 +873,6 @@ static bool TryHandleGuestAccessFault(const Common::HostException::ExceptionInfo
 			std::fflush(stdout);
 		}
 	}
-	// PPSA38500: corrupt or missing-content paths can leave a tagged pointer with a value whose
-	// canonicalized address is neither reserved nor committed. Decode the faulting MOV and publish
-	// zero instead of letting a non-canonical dereference become an #GP/C0000005. This runs only
-	// after GPU-fault resolution and queued-AMM-map waiting, and only for opt-in title presets.
-	if (!handled && access == GpuAccess::Read && guest_load_registered &&
-	    guest_code && GuestLoad::t_native_context != nullptr) {
-		static const bool unmapped_read_zero = GuestLoad::UnmappedReadZeroEnabled(
-		    std::getenv("KYTY_GUEST_UNMAPPED_LOAD_ZERO"));
-		if (unmapped_read_zero) {
-			GuestLoad::Load load;
-			if (GuestLoad::Decode(info->access_violation_vaddr, load) &&
-			    !Libs::LibKernel::Memory::IsCommittedSpan(load.address, load.size)) {
-				uint8_t zero[16] {};
-				if (GuestLoad::Apply(load, zero)) {
-					static std::atomic<uint32_t> reported {0};
-					if (reported.fetch_add(1, std::memory_order_relaxed) < 32) {
-						Log::WriteToConsoleAndLog(fmt::format(
-						    "Guest unmapped load at 0x{:016x} served zero (size={}, "
-						    "fault=0x{:016x}, RIP=0x{:016x}, KYTY_GUEST_UNMAPPED_LOAD_ZERO)\n",
-						    load.address, load.size, info->access_violation_vaddr,
-						    info->exception_address));
-					}
-					handled = true;
-				}
-			}
-		}
-	}
 	if (handled) {
 		Common::DebugCounters::Add(Common::DebugCounters::Counter::GpuFaults);
 	}
