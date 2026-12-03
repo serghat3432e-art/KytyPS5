@@ -90,11 +90,14 @@ using Libs::LibKernel::Memory::VirtualQueryInfo;
 
 // Prospero ABI?
 constexpr uint64_t SceKernelPageSize             = 0x4000;
+constexpr uint64_t SceKernelPageTableGranularity = 0x200000;
 constexpr uint64_t SceKernelTotalPhysicalSize    = 13824ull * 1024ull * 1024ull;
 constexpr uint64_t TestFlexibleMemorySize        = 3072ull * 1024ull * 1024ull;
 constexpr int      SceKernelProtCpuRead          = 0x01;
 constexpr int      SceKernelProtCpuRw            = 0x02;
 constexpr int      SceKernelProtCpuExec          = 0x04;
+constexpr int      SceKernelProtGpuRead          = 0x10;
+constexpr int      SceKernelProtGpuWrite         = 0x20;
 constexpr int      SceKernelMapFixed             = 0x10;
 constexpr int      SceKernelMapNoOverwrite       = 0x80;
 constexpr int      SceKernelMapDmemCompat        = 0x400;
@@ -3074,6 +3077,45 @@ void TestMprotectSkipsUncommittedRanges() {
 	std::printf("[host]    %-48s ok\n", test);
 }
 
+void TestPageTableEntryCountingDeduplicatesRanges() {
+	using namespace Libs::LibKernel::Memory;
+	const char* test = "PageTableEntryCountingDeduplicatesRanges";
+	void*       reserve = nullptr;
+	CheckOk(test,
+	        KernelReserveVirtualRange(&reserve, 2 * SceKernelPageTableGranularity, 0,
+	                                  SceKernelPageTableGranularity),
+	        "KernelReserveVirtualRange");
+	const auto base = reinterpret_cast<uint64_t>(reserve);
+	const auto before = GetDebugStats();
+
+	const auto map_page = [&](uint64_t offset, int protection, const char* name) {
+		void* address = reinterpret_cast<void*>(base + offset);
+		CheckOk(test,
+		        KernelMapNamedFlexibleMemory(&address, SceKernelPageSize, protection,
+		                                     SceKernelMapFixed, name),
+		        "KernelMapNamedFlexibleMemory");
+		Check(test, reinterpret_cast<uint64_t>(address) == base + offset,
+		      "fixed flexible mapping moved");
+	};
+	map_page(0, SceKernelProtGpuRead, "page_table_read_0");
+	map_page(SceKernelPageSize, SceKernelProtGpuWrite, "page_table_write");
+	map_page(2 * SceKernelPageSize, SceKernelProtGpuRead | SceKernelProtGpuWrite,
+	         "page_table_read_write");
+	map_page(3 * SceKernelPageSize, SceKernelProtGpuRead, "page_table_read_1");
+	map_page(SceKernelPageTableGranularity, SceKernelProtGpuRead, "page_table_next_entry");
+
+	const auto after = GetDebugStats();
+	Check(test, after.gpu_page_entries >= before.gpu_page_entries,
+	      "GPU page-table entry count decreased while mappings were added");
+	Check(test, after.gpu_page_entries - before.gpu_page_entries == 2,
+	      "fragmented mappings counted duplicate 2 MiB page-table entries");
+	Check(test, after.cpu_page_entries == before.cpu_page_entries,
+	      "GPU-only mappings changed the CPU page-table entry count");
+
+	CheckOk(test, KernelMunmap(base, 2 * SceKernelPageTableGranularity), "KernelMunmap");
+	std::printf("[host]    %-48s ok\n", test);
+}
+
 void TestFixedReplacementGpuUnmaps() {
 	using namespace Libs::LibKernel::Memory;
 	const char*        test    = "FixedReplacementGpuUnmaps";
@@ -5789,6 +5831,10 @@ int main(int argc, char** argv) {
 		RunTest(TestPrtAllocationMapsAndReleasesDirectMemory);
 		return g_failed_tests == 0 ? 0 : 1;
 	}
+	if (argc == 2 && std::strcmp(argv[1], "--page-table-entries-only") == 0) {
+		RunTest(TestPageTableEntryCountingDeduplicatesRanges);
+		return g_failed_tests == 0 ? 0 : 1;
+	}
 
 	if (argc == 2 && std::strcmp(argv[1], "--backing-transfers-only") == 0) {
 		RunTest(TestConcurrentBackingReads);
@@ -5902,6 +5948,7 @@ int main(int argc, char** argv) {
 	RunTest(TestMunmapRoundsToPages);
 	RunTest(TestRangeNamesCoverWholePages);
 	RunTest(TestMprotectSkipsUncommittedRanges);
+	RunTest(TestPageTableEntryCountingDeduplicatesRanges);
 	RunTest(TestFixedReplacementGpuUnmaps);
 	RunTest(TestFixedReserveValidatesBeforeUnmapping);
 	RunTest(TestClampRangeMemoFollowsMappings);

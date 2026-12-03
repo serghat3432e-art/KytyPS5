@@ -879,7 +879,9 @@ public:
 	uint64_t CountPageTableEntries(bool gpu) {
 		Common::LockGuard lock(m_mutex);
 
-		uint64_t used = 0;
+		uint64_t used                    = 0;
+		uint64_t last_counted_entry      = 0;
+		bool     has_counted_entry       = false;
 		for (const auto& r: m_ranges) {
 			if (!IsCommittedRangeType(r.type) || r.size == 0) {
 				continue;
@@ -895,7 +897,16 @@ public:
 			const auto end         = End(r.start, r.size);
 			const auto first_entry = r.start / PAGE_TABLE_GRANULARITY;
 			const auto last_entry  = (end - 1) / PAGE_TABLE_GRANULARITY;
-			used += last_entry - first_entry + 1;
+			// Ranges are address-sorted; protection splits can share one 2 MiB table entry.
+			if (!has_counted_entry || first_entry > last_counted_entry) {
+				used += last_entry - first_entry + 1;
+			} else if (last_entry > last_counted_entry) {
+				used += last_entry - last_counted_entry;
+			}
+			if (!has_counted_entry || last_entry > last_counted_entry) {
+				last_counted_entry = last_entry;
+			}
+			has_counted_entry = true;
 		}
 
 		return used;
