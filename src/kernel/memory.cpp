@@ -1538,7 +1538,11 @@ static void NoteLockStats(std::atomic<uint64_t>* acq, std::atomic<uint64_t>* con
 
 class MemoryOperationLock {
 public:
-	MemoryOperationLock() {
+	MemoryOperationLock() { Acquire(); }
+	~MemoryOperationLock() { Release(); }
+	KYTY_CLASS_NO_COPY(MemoryOperationLock);
+
+	static void Acquire() {
 		if (GThreadStats::Enabled()) {
 			LockCountedStats();
 			return;
@@ -1548,13 +1552,12 @@ public:
 			g_memory_state_mutex.lock();
 		}
 	}
-	~MemoryOperationLock() {
+	static void Release() {
 		if (--t_memory_operation_depth == 0) {
 			g_memory_state_mutex.unlock();
 		}
 		g_memory_operation_mutex.unlock();
 	}
-	KYTY_CLASS_NO_COPY(MemoryOperationLock);
 
 private:
 	static void LockCountedStats() {
@@ -1569,6 +1572,14 @@ private:
 		NoteLockStats(counters.mem_acq, counters.mem_contended, counters.mem_wait_ns, wait_ns);
 	}
 };
+
+MemoryOperationScope::MemoryOperationScope() {
+	MemoryOperationLock::Acquire();
+}
+
+MemoryOperationScope::~MemoryOperationScope() {
+	MemoryOperationLock::Release();
+}
 
 class MemoryStateReadLock {
 public:
@@ -1666,9 +1677,21 @@ uint64_t GuestBackingSize() {
 }
 
 static std::atomic<bool (*)(uint64_t)> g_pending_amm_map_covers {nullptr};
+static std::atomic<void (*)(uint64_t, uint64_t)> g_direct_memory_release_hook {nullptr};
 
 void SetPendingAmmMapHook(bool (*covers)(uint64_t vaddr)) {
 	g_pending_amm_map_covers.store(covers, std::memory_order_release);
+}
+
+void SetDirectMemoryReleaseHook(void (*released)(uint64_t start, uint64_t size)) {
+	g_direct_memory_release_hook.store(released, std::memory_order_release);
+}
+
+static void NotifyDirectMemoryReleased(uint64_t start, uint64_t size) {
+	if (auto* released = g_direct_memory_release_hook.load(std::memory_order_acquire);
+	    released != nullptr) {
+		released(start, size);
+	}
 }
 
 bool PendingAmmMapCovers(uint64_t vaddr) {
@@ -4860,6 +4883,7 @@ static int ReleaseDirectMemoryInternal(int64_t start, size_t len) {
 		GpuAccessMode unused_gpu   = GpuAccessMode::NoAccess;
 		EXIT_IF(!g_physical_memory->Release(block.start_addr, block.size, &unused_vaddr,
 		                                    &unused_size, &unused_gpu));
+		NotifyDirectMemoryReleased(block.start_addr, block.size);
 	}
 
 	// KYTY_DROP_RELEASED=1 (default off; GT7 fork 7717116d8): the released range's host pages go

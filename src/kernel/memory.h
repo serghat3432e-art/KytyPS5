@@ -19,6 +19,14 @@ namespace Libs::LibKernel::Memory {
 void Initialize();
 void Shutdown();
 
+// Keeps the recursive operation and state locks held across a caller's related bookkeeping.
+class MemoryOperationScope {
+public:
+	MemoryOperationScope();
+	~MemoryOperationScope();
+	KYTY_CLASS_NO_COPY(MemoryOperationScope);
+};
+
 // Guest memory usage for the performance panel. Takes only bookkeeping locks, so it never
 // waits on the GPU; call it only while the memory subsystem is initialized.
 struct DebugStats {
@@ -154,6 +162,7 @@ bool                   TryReadBacking(uint64_t vaddr, void* data, uint64_t size)
 // to map the address (the host fault handler waits for it, KYTY_FAULT_AMM_WAIT_MS).
 void                   SetPendingAmmMapHook(bool (*covers)(uint64_t vaddr));
 [[nodiscard]] bool     PendingAmmMapCovers(uint64_t vaddr);
+void                   SetDirectMemoryReleaseHook(void (*released)(uint64_t start, uint64_t size));
 // TryReadBacking whose destination may hold partial bytes when it fails (the caller discards it
 // then): any size through a per-thread mapping record, without the mapping lock (see
 // GuestBackingStore::TryReadBackingDirect). Any thread.

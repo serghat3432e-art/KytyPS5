@@ -1,5 +1,6 @@
 // AMM submission order (libs/amprOrder.h): an unmap leaves out the parts a later submission mapped.
 #include "libs/amprOrder.h"
+#include "libs/amprAutoPool.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -64,12 +65,34 @@ void TestRemapSplits() {
 	Check(kept == 0x1000 && pieces.size() == 2, "the middle page mapped later is kept");
 }
 
+struct AutoRun {
+	uint64_t dmem;
+	uint64_t size;
+};
+
+void TestReleasedBackingIsForgotten() {
+	std::map<uint64_t, uint64_t> free_ranges {{0x10000, 0x10000}};
+	std::map<uint64_t, AutoRun> runs {{0xf000, {0x30000, 0x8000}}};
+
+	Libs::LibAmpr::AmmAutoPool::ForgetReleasedBacking(free_ranges, runs, 0x14000, 0x4000);
+	Libs::LibAmpr::AmmAutoPool::ForgetReleasedBacking(free_ranges, runs, 0x32000, 0x2000);
+
+	Check(free_ranges.size() == 2 && free_ranges.at(0x10000) == 0x4000 &&
+	          free_ranges.at(0x18000) == 0x8000,
+	      "released direct memory is removed from the free pool");
+	Check(runs.size() == 2 && runs.at(0xf000).dmem == 0x30000 &&
+	          runs.at(0xf000).size == 0x2000 && runs.at(0x13000).dmem == 0x34000 &&
+	          runs.at(0x13000).size == 0x4000,
+	      "released direct memory is removed from tracked mappings");
+}
+
 } // namespace
 
 int main() {
 	TestOlderUnmapKeepsNewerMap();
 	TestNewestUnmapRemovesAll();
 	TestRemapSplits();
+	TestReleasedBackingIsForgotten();
 	std::printf("AmprOrderTests: all passed\n");
 	return 0;
 }

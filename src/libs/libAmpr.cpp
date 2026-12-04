@@ -11,6 +11,7 @@
 #include "kernel/fileSystem.h"
 #include "kernel/memory.h"
 #include "kernel/pthread.h"
+#include "libs/amprAutoPool.h"
 #include "libs/amprCounterBank.h"
 #include "libs/amprOrder.h"
 #include "libs/errno.h"
@@ -1735,6 +1736,15 @@ static void AmmAutoFreeAdd(uint64_t start, uint64_t size) {
 	g_amm_auto_free.emplace(start, end - start);
 }
 
+static void AmmAutoForgetReleasedBacking(uint64_t start, uint64_t size) {
+	std::scoped_lock lock(g_amm_auto_pool_mutex);
+	AmmAutoPool::ForgetReleasedBacking(g_amm_auto_free, g_amm_auto_runs, start, size);
+}
+
+static void EnsureAmmAutoReleaseHook() {
+	LibKernel::Memory::SetDirectMemoryReleaseHook(AmmAutoForgetReleasedBacking);
+}
+
 // Takes `size` bytes of free automatic backing, possibly in several pieces (first fit).
 static bool AmmAutoTake(uint64_t size, std::vector<std::pair<uint64_t, uint64_t>>* pieces) {
 	pieces->clear();
@@ -1792,6 +1802,8 @@ static void AmmAutoRelease(uint64_t va, uint64_t size) {
 }
 
 static int MapAmmAuto(const CommandBufferState::AmmMapCommand& command) {
+	EnsureAmmAutoReleaseHook();
+	LibKernel::Memory::MemoryOperationScope memory_operation_scope;
 	std::scoped_lock lock(g_amm_auto_pool_mutex);
 	std::vector<std::pair<uint64_t, uint64_t>> pieces;
 	if (!AmmAutoTake(command.size, &pieces)) {
@@ -3942,6 +3954,7 @@ static int KYTY_SYSV_ABI AmmGiveDirectMemory(int64_t search_start, int64_t searc
 	    (usage != AMM_USAGE_DIRECT && usage != AMM_USAGE_AUTO)) {
 		return LibKernel::KERNEL_ERROR_EINVAL;
 	}
+	EnsureAmmAutoReleaseHook();
 
 	int64_t allocated = 0;
 	int     result = LibKernel::Memory::KernelAllocateDirectMemory(search_start, search_end, size,
