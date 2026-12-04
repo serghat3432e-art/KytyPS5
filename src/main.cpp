@@ -957,14 +957,46 @@ static std::filesystem::path EmulatorDirectory() {
 #endif
 }
 
-// u59-preset.<TITLE_ID>.json when no launcher applied it. Per-title presets are applied by the
-// launcher (KYTY_TITLE_PRESET names the file), but a launcher older than them (int21 and before)
-// starting a newer emulator, or a direct start, ran the game without its title's switches: Ratchet &
-// Clank then ran without KYTY_INDIRECT_COHERENT and the rest of its preset and lost the device at
-// its first gameplay load. The emulator then loads the file itself, from its own folder or the one
-// above (where the launcher looks), with the launcher's precedence: over the bundled preset and the
-// environment, under the command line (it runs before the arguments are parsed, so
-// --gpu-occlusion still wins). KYTY_TITLE_PRESET set to anything (e.g. "none") skips it.
+// A direct game start has no launcher to apply the bundled preset. Load it before startup switches
+// such as CPU placement are read, unless a launcher or the user already supplied preset markers.
+static void ApplyBundledPresetFallback(int argc, char* argv[]) {
+	std::string game;
+	for (int i = 1; i + 1 < argc; i++) {
+		if (std::string_view(argv[i]) == "--game") {
+			game = argv[i + 1];
+			break;
+		}
+	}
+	if (game.empty()) {
+		return;
+	}
+	const auto dir = EmulatorDirectory();
+	if (dir.empty()) {
+		return;
+	}
+	if (!U59Preset::BundledPresetFallbackWanted(
+	        [](const char* name) { return std::getenv(name); })) {
+		return;
+	}
+	const auto result = U59Preset::Load({dir, dir.parent_path()});
+	if (result.status == U59Preset::Status::Loaded) {
+		for (const auto& entry: result.entries) {
+#if KYTY_PLATFORM == KYTY_PLATFORM_WINDOWS
+			_putenv_s(entry.key.c_str(), entry.value.c_str());
+#else
+			setenv(entry.key.c_str(), entry.value.c_str(), 1);
+#endif
+		}
+		std::printf("The launcher did not apply %s: the emulator applied its %zu variable(s).\n",
+		            U59Preset::FileName.data(), result.entries.size());
+	} else if (result.status != U59Preset::Status::Missing) {
+		std::printf("%s was not applied: %s\n", U59Preset::FileName.data(), result.error.c_str());
+	}
+}
+
+// u59-preset.<TITLE_ID>.json when no launcher applied it. The launcher (KYTY_TITLE_PRESET names
+// the file) applies this over the bundled preset; the emulator provides the same fallback for
+// direct starts and launchers that predate per-title presets.
 static void ApplyTitlePresetFallback(int argc, char* argv[]) {
 	if (!U59Preset::EmulatorTitleFallbackWanted(std::getenv("KYTY_TITLE_PRESET"))) {
 		return;
@@ -1031,6 +1063,7 @@ static void ApplyTitlePresetFallback(int argc, char* argv[]) {
 
 static int Main(int argc, char* argv[]) {
 	std::set_terminate(ReportUncaughtException);
+	ApplyBundledPresetFallback(argc, argv);
 #if defined(KYTY_SEGMENT_HEAP)
 	// KYTY_SEGMENT_HEAP build: which heap the manifest gave (a log for the A/B's record).
 	std::printf("Process heap: %s (KYTY_SEGMENT_HEAP build)\n",

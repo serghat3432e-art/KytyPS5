@@ -82,6 +82,16 @@ LoadResult Load(const std::vector<std::filesystem::path>& dirs) {
 	return LoadNamed(dirs, FileName);
 }
 
+bool BundledPresetFallbackWanted(const EnvLookup& env) {
+	for (const auto key: MarkerKeys()) {
+		const char* value = env(std::string(key).c_str());
+		if (value != nullptr && value[0] != '\0') {
+			return false;
+		}
+	}
+	return true;
+}
+
 std::string TitleFileName(std::string_view title_id) {
 	return fmt::format("u59-preset.{}.json", title_id);
 }

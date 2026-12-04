@@ -845,6 +845,7 @@ constexpr uint64_t AMM_PAGE_SIZE                        = 0x4000;
 constexpr int      AMM_MAP_FIXED                        = 0x10;
 constexpr int      AMM_USAGE_DIRECT                     = 0;
 constexpr int      AMM_USAGE_AUTO                       = 1;
+constexpr int      AMM_ERROR_OUT_OF_PA_PAGES            = static_cast<int>(0x8191200a);
 constexpr int      PROT_CPU_READ                        = 0x01;
 constexpr int      PROT_CPU_WRITE                       = 0x02;
 constexpr int      PROT_CPU_EXEC                        = 0x04;
@@ -1747,30 +1748,7 @@ static void EnsureAmmAutoReleaseHook() {
 
 // Takes `size` bytes of free automatic backing, possibly in several pieces (first fit).
 static bool AmmAutoTake(uint64_t size, std::vector<std::pair<uint64_t, uint64_t>>* pieces) {
-	pieces->clear();
-	uint64_t remaining = size;
-	for (const auto& [start, length]: g_amm_auto_free) {
-		const auto take = std::min(remaining, length);
-		pieces->emplace_back(start, take);
-		remaining -= take;
-		if (remaining == 0) {
-			break;
-		}
-	}
-	if (remaining != 0) {
-		pieces->clear();
-		return false;
-	}
-	for (const auto& [start, length]: *pieces) {
-		auto it = g_amm_auto_free.find(start);
-		EXIT_IF(it == g_amm_auto_free.end() || it->second < length);
-		const auto rest = it->second - length;
-		g_amm_auto_free.erase(it);
-		if (rest != 0) {
-			g_amm_auto_free.emplace(start + length, rest);
-		}
-	}
-	return true;
+	return AmmAutoPool::Take(g_amm_auto_free, size, pieces);
 }
 
 // The automatic backing of [va, va + size) is no longer mapped there: back to the pool.
@@ -1801,12 +1779,19 @@ static void AmmAutoRelease(uint64_t va, uint64_t size) {
 	}
 }
 
-static int MapAmmAuto(const CommandBufferState::AmmMapCommand& command) {
+static int MapAmmAuto(const CommandBufferState::AmmMapCommand& command, bool require_prt = false) {
 	EnsureAmmAutoReleaseHook();
 	LibKernel::Memory::MemoryOperationScope memory_operation_scope;
+	if (require_prt &&
+	    !LibKernel::Memory::IsAmmPrtAllocationTarget(command.va, command.size)) {
+		return LibKernel::KERNEL_ERROR_EACCES;
+	}
 	std::scoped_lock lock(g_amm_auto_pool_mutex);
 	std::vector<std::pair<uint64_t, uint64_t>> pieces;
 	if (!AmmAutoTake(command.size, &pieces)) {
+		if (require_prt) {
+			return AMM_ERROR_OUT_OF_PA_PAGES;
+		}
 		// No (or not enough) automatic memory was given: grow the pool from direct memory.
 		int64_t allocated = 0;
 		if (LibKernel::Memory::KernelAllocateDirectMemory(
@@ -1859,13 +1844,7 @@ static int ExecuteAmmMapCommand(const CommandBufferState::AmmMapCommand& command
 		return result;
 	}
 	if (command.kind == AmmCommandKind::AllocatePaForPrt) {
-		const int result = LibKernel::Memory::AllocatePaForPrtMemory(
-		    command.va, command.size, command.type, command.prot);
-		if (result == OK) {
-			std::scoped_lock lock(g_amm_auto_pool_mutex);
-			AmmAutoRelease(command.va, command.size);
-		}
-		return result;
+		return MapAmmAuto(command, true);
 	}
 	if (command.kind == AmmCommandKind::MapAuto) {
 		return MapAmmAuto(command);

@@ -4506,6 +4506,11 @@ int MapPrtMemory(uint64_t vaddr, size_t size) {
 	return result;
 }
 
+bool IsAmmPrtAllocationTarget(uint64_t vaddr, size_t size) {
+	MemoryOperationLock memory_operation_lock;
+	return IsAmmPrtRange(vaddr, size) && IsPrtAllocationTargetSpan(vaddr, size);
+}
+
 int AllocatePaForPrtMemory(uint64_t vaddr, size_t size, int type, int prot) {
 	MemoryOperationLock memory_operation_lock;
 	if (!IsAmmPrtRange(vaddr, size) || type < 11 || type > 20 || (prot & ~0x3f3) != 0) {

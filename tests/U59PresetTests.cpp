@@ -177,6 +177,17 @@ void TestEmulatorTitleFallback() {
 	Check(!EmulatorTitleFallbackWanted("none"), "KYTY_TITLE_PRESET=none turns the emulator's load off");
 }
 
+void TestBundledPresetFallback() {
+	FakeEnv empty;
+	Check(BundledPresetFallbackWanted(empty.Lookup()),
+	      "a direct launch with no preset markers loads the bundled preset");
+
+	FakeEnv launcher;
+	launcher.values["KYTY_CP_SEQ"] = "1";
+	Check(!BundledPresetFallbackWanted(launcher.Lookup()),
+	      "an environment with a preset marker is left alone");
+}
+
 // The preset this repository ships parses, covers every marker and sets what the defaults need.
 void TestShippedPreset() {
 	const auto shipped = Load({std::filesystem::path(KYTY_U59_PRESET_DIR)});
@@ -300,6 +311,7 @@ int main() {
 	TestLoad();
 	TestLoadTitle();
 	TestEmulatorTitleFallback();
+	TestBundledPresetFallback();
 	TestShippedPreset();
 	TestTextureSparseResidency();
 	TestStartupWarnings();

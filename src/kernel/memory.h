@@ -155,6 +155,7 @@ void                   SetFlexibleMemorySize(uint64_t size);
 // memory and release it when unmapped or replaced by another PRT command.
 int UnmapAmmMemory(uint64_t vaddr, size_t size);
 int MapPrtMemory(uint64_t vaddr, size_t size);
+bool IsAmmPrtAllocationTarget(uint64_t vaddr, size_t size);
 int AllocatePaForPrtMemory(uint64_t vaddr, size_t size, int type, int prot);
 bool                   TryWriteBacking(uint64_t vaddr, const void* data, uint64_t size);
 bool                   TryReadBacking(uint64_t vaddr, void* data, uint64_t size);

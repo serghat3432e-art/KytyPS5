@@ -73,6 +73,10 @@ struct LoadResult {
 // Environment lookup: the variable's value, or nullptr when it is unset.
 using EnvLookup = std::function<const char*(const char*)>;
 
+// Whether a direct emulator launch should load the bundled preset: only when none of its
+// identifying marker variables are already present in the process environment.
+[[nodiscard]] bool BundledPresetFallbackWanted(const EnvLookup& env);
+
 // Settings of the current preset whose code default differs: when none of them is set, the preset
 // did not reach the emulator; when only some are, it is an older or edited file.
 [[nodiscard]] const std::vector<std::string_view>& MarkerKeys();

@@ -3385,11 +3385,15 @@ void TestPrtAllocationMapsAndReleasesDirectMemory() {
 	size_t             before_size   = 0;
 	Check(test, MapPrtMemory(va - page, page) == Libs::LibKernel::KERNEL_ERROR_EINVAL,
 	      "MapPrtMemory accepted an address outside the AMM window");
+	Check(test, !IsAmmPrtAllocationTarget(va, size),
+	      "an unmapped AMM hole was accepted as a PRT allocation target");
 	CheckOk(test, KernelAvailableDirectMemorySize(0, KernelGetDirectMemorySize(), page,
 	                                             &before_offset, &before_size),
 	        "KernelAvailableDirectMemorySize(before)");
 
 	CheckOk(test, MapPrtMemory(va, size), "MapPrtMemory");
+	Check(test, IsAmmPrtAllocationTarget(va, size),
+	      "a PRT reservation was rejected as an allocation target");
 	void* reused_prt = reinterpret_cast<void*>(va);
 	CheckOk(test,
 	        KernelReserveVirtualRange(&reused_prt, size, SceKernelMapFixed | SceKernelMapNoOverwrite,

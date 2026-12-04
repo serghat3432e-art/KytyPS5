@@ -70,6 +70,24 @@ struct AutoRun {
 	uint64_t size;
 };
 
+void TestAutomaticBackingTake() {
+	std::map<uint64_t, uint64_t> free_ranges {{0x10000, 0x2000}, {0x40000, 0x1000}};
+	std::vector<std::pair<uint64_t, uint64_t>> pieces;
+
+	Check(Libs::LibAmpr::AmmAutoPool::Take(free_ranges, 0x3000, &pieces),
+	      "PRT backing can be taken from fragmented donated ranges");
+	Check(pieces == std::vector<std::pair<uint64_t, uint64_t>> {{0x10000, 0x2000},
+	                                                           {0x40000, 0x1000}},
+	      "the donated ranges are taken in address order");
+	Check(free_ranges.empty(), "taken backing is removed from the free pool");
+
+	free_ranges = {{0x80000, 0x1000}};
+	Check(!Libs::LibAmpr::AmmAutoPool::Take(free_ranges, 0x2000, &pieces),
+	      "insufficient donated backing is rejected");
+	Check(pieces.empty() && free_ranges == std::map<uint64_t, uint64_t> {{0x80000, 0x1000}},
+	      "failed backing take leaves the pool unchanged");
+}
+
 void TestReleasedBackingIsForgotten() {
 	std::map<uint64_t, uint64_t> free_ranges {{0x10000, 0x10000}};
 	std::map<uint64_t, AutoRun> runs {{0xf000, {0x30000, 0x8000}}};
@@ -92,6 +110,7 @@ int main() {
 	TestOlderUnmapKeepsNewerMap();
 	TestNewestUnmapRemovesAll();
 	TestRemapSplits();
+	TestAutomaticBackingTake();
 	TestReleasedBackingIsForgotten();
 	std::printf("AmprOrderTests: all passed\n");
 	return 0;

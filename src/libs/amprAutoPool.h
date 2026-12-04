@@ -5,8 +5,53 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <utility>
+#include <vector>
 
 namespace Libs::LibAmpr::AmmAutoPool {
+
+inline bool Take(std::map<uint64_t, uint64_t>& free_ranges, uint64_t size,
+                 std::vector<std::pair<uint64_t, uint64_t>>* pieces) {
+	if (pieces == nullptr) {
+		return false;
+	}
+	pieces->clear();
+	if (size == 0) {
+		return false;
+	}
+
+	uint64_t remaining = size;
+	for (const auto& [start, length]: free_ranges) {
+		const auto take = std::min(remaining, length);
+		pieces->emplace_back(start, take);
+		remaining -= take;
+		if (remaining == 0) {
+			break;
+		}
+	}
+	if (remaining != 0) {
+		pieces->clear();
+		return false;
+	}
+
+	for (const auto& [start, length]: *pieces) {
+		auto it = free_ranges.find(start);
+		if (it == free_ranges.end() || it->second < length) {
+			pieces->clear();
+			return false;
+		}
+	}
+
+	for (const auto& [start, length]: *pieces) {
+		auto it = free_ranges.find(start);
+		const auto rest = it->second - length;
+		free_ranges.erase(it);
+		if (rest != 0) {
+			free_ranges.emplace(start + length, rest);
+		}
+	}
+	return true;
+}
 
 inline void RemoveFreeRange(std::map<uint64_t, uint64_t>& ranges, uint64_t start, uint64_t size) {
 	if (size == 0) {

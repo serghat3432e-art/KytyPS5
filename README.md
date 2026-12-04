@@ -417,7 +417,8 @@ If a package cannot be installed automatically, the updater offers the GitHub re
 Source builds and builds from forks do not replace themselves with official releases.
 
 The emulator can also be started directly with a legally obtained game directory, ELF file, or
-ZArchive dump:
+ZArchive dump. If the launcher has not supplied preset settings, a direct game start loads
+`u59-preset.json` and the matching per-title preset from the emulator folder or its parent folder.
 
 ```powershell
 .\_Build\windows\install\kyty_emulator.exe --game "D:\Games\ExampleGame"
